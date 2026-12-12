@@ -9,6 +9,7 @@ from skilgen.agents.codebase_signals import _iter_code_files, _is_test, _languag
 from skilgen.agents.language_parsers import parse_language_evidence
 from skilgen.agents.relationship_mapper import build_import_graph
 from skilgen.core.models import SymbolRelationship
+from skilgen.core.traversal import iter_project_files
 
 
 CONFIG_RUNTIME_NAMES = {
@@ -226,12 +227,8 @@ def build_symbol_relationships(project_root: Path) -> list[SymbolRelationship]:
 def build_config_runtime_graph(project_root: Path) -> dict[str, list[str]]:
     root = project_root.resolve()
     graph: dict[str, list[str]] = {}
-    for path in sorted(root.rglob("*")):
-        if not path.is_file():
-            continue
+    for path in iter_project_files(root, extra_ignored_dirs={"skills"}):
         relative = path.relative_to(root).as_posix()
-        if relative.startswith((".git/", ".skilgen/", "skills/", "__pycache__/")):
-            continue
         if path.name not in CONFIG_RUNTIME_NAMES and path.suffix.lower() not in {".yaml", ".yml", ".json", ".toml", ".ini", ".cfg", ".tf"}:
             continue
         text = _cached_text(path)

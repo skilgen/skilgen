@@ -6,6 +6,7 @@ import re
 from xml.etree import ElementTree
 
 from skilgen.core.models import RuntimeSignalArtifact, RuntimeSignals
+from skilgen.core.traversal import iter_project_files
 
 
 _RUNTIME_FILE_NAMES = {
@@ -279,12 +280,8 @@ def collect_runtime_signals(project_root: Path) -> RuntimeSignals:
     test_results: dict[str, dict[str, object]] = {}
     sast_findings: dict[str, list[str]] = {}
     trace_services: set[str] = set()
-    for path in sorted(root.rglob("*")):
-        if not path.is_file():
-            continue
+    for path in iter_project_files(root, extra_ignored_dirs={"skills"}):
         relative = path.relative_to(root).as_posix()
-        if relative.startswith((".git/", ".skilgen/", "skills/")):
-            continue
         lowered = path.name.lower()
         if not (_looks_like_runtime_artifact(path) or path.suffix.lower() in _RUNTIME_SUFFIXES):
             continue

@@ -16,6 +16,7 @@ from skilgen.agents.workspace_graph import build_workspace_graph
 from skilgen.core.dependency_risk import build_dependency_risk_graph
 from skilgen.core.models import EvidenceGraph, EvidenceItem, RequirementsContext, RuntimeSignals
 from skilgen.core.runtime_signals import collect_runtime_signals
+from skilgen.core.traversal import iter_project_files
 
 
 _DOC_NAMES = {"README.md", "AGENTS.md", "FEATURES.md", "REPORT.md", "TRACEABILITY.md"}
@@ -44,14 +45,10 @@ def _text_preview(text: str, *, limit: int = 8) -> list[str]:
 
 def _collect_document_items(project_root: Path, *, limit: int = 6) -> list[EvidenceItem]:
     items: list[EvidenceItem] = []
-    for path in sorted(project_root.rglob("*")):
-        if not path.is_file():
-            continue
-        relative = path.relative_to(project_root).as_posix()
-        if ".git/" in relative or relative.startswith(("skills/", ".skilgen/")):
-            continue
+    for path in iter_project_files(project_root, extra_ignored_dirs={"skills"}):
         if path.name not in _DOC_NAMES:
             continue
+        relative = path.relative_to(project_root).as_posix()
         try:
             snippet = _text_preview(path.read_text(encoding="utf-8", errors="ignore"))
         except OSError:
@@ -66,14 +63,10 @@ def _collect_document_items(project_root: Path, *, limit: int = 6) -> list[Evide
 
 def _collect_config_items(project_root: Path, *, limit: int = 6) -> list[EvidenceItem]:
     items: list[EvidenceItem] = []
-    for path in sorted(project_root.rglob("*")):
-        if not path.is_file():
-            continue
-        relative = path.relative_to(project_root).as_posix()
-        if ".git/" in relative or relative.startswith(("skills/", ".skilgen/")):
-            continue
+    for path in iter_project_files(project_root, extra_ignored_dirs={"skills"}):
         if path.name not in _CONFIG_NAMES:
             continue
+        relative = path.relative_to(project_root).as_posix()
         try:
             snippet = _text_preview(path.read_text(encoding="utf-8", errors="ignore"))
         except OSError:

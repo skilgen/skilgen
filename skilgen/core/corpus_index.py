@@ -12,6 +12,7 @@ from skilgen.agents.language_parsers import ParsedLanguageEvidence, parse_langua
 from skilgen.core.config import load_config
 from skilgen.core.document_ingestion import extract_document_text
 from skilgen.core.models import CorpusSettings, SkilgenConfig
+from skilgen.core.traversal import iter_project_files
 
 
 SOURCE_EXTENSIONS = {
@@ -257,9 +258,7 @@ def build_corpus_index(project_root: Path, config: SkilgenConfig | None = None) 
 
 def _iter_indexable_files(project_root: Path, corpus: CorpusSettings) -> list[Path]:
     files: list[Path] = []
-    for path in project_root.rglob("*"):
-        if not path.is_file():
-            continue
+    for path in iter_project_files(project_root):
         relative = path.relative_to(project_root).as_posix()
         if _is_excluded(relative, corpus):
             continue

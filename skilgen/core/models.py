@@ -64,6 +64,10 @@ class FrameworkFingerprint:
     backend: FrameworkMatch | None = None
     test_framework: FrameworkMatch | None = None
     build_tool: FrameworkMatch | None = None
+    frameworks: list[FrameworkMatch] = field(default_factory=list)
+    languages: list[str] = field(default_factory=list)
+    package_managers: list[str] = field(default_factory=list)
+    packages: dict[str, dict[str, object]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

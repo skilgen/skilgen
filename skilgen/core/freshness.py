@@ -7,6 +7,7 @@ from pathlib import Path
 
 from skilgen.core.generated_outputs import is_generated_output_path
 from skilgen.core.models import DomainGraph, FreshnessReport, FreshnessState, RequirementsContext
+from skilgen.core.traversal import iter_project_files
 
 
 IGNORED_PARTS = {
@@ -76,10 +77,9 @@ def _state_path(project_root: Path) -> Path:
 def _iter_source_files(project_root: Path) -> list[Path]:
     root = project_root.resolve()
     internal_monorepo = _is_internal_skillayer_monorepo(root)
+    extra_ignored = {"apps", "packages", "infra"} if internal_monorepo else None
     files: list[Path] = []
-    for path in root.rglob("*"):
-        if not path.is_file():
-            continue
+    for path in iter_project_files(root, extra_ignored_dirs=extra_ignored):
         relative = path.relative_to(root)
         if not _is_trackable_source_path(relative, internal_monorepo=internal_monorepo):
             continue

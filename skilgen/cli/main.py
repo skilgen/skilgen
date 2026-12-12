@@ -946,6 +946,10 @@ def main() -> None:
                     "backend": result.backend.__dict__ if result.backend else None,
                     "test_framework": result.test_framework.__dict__ if result.test_framework else None,
                     "build_tool": result.build_tool.__dict__ if result.build_tool else None,
+                    "frameworks": [item.__dict__ for item in result.frameworks],
+                    "languages": result.languages,
+                    "package_managers": result.package_managers,
+                    "packages": result.packages,
                 },
                 indent=2,
             )

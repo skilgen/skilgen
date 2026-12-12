@@ -10,6 +10,7 @@ except ImportError:  # pragma: no cover
 
 from skilgen.agents.relationship_mapper import build_import_graph
 from skilgen.agents.workspace_graph import build_workspace_graph
+from skilgen.core.traversal import iter_project_files
 from skilgen.core.models import (
     DependencyFinding,
     DependencyRiskEdge,
@@ -98,9 +99,7 @@ def _vulnerability_ids(vulnerabilities: dict[str, list[dict[str, object]]], ecos
 def _manifest_dependency_records(project_root: Path) -> list[tuple[str, str | None, str, str]]:
     """Read supported dependency manifests into name, version, ecosystem, manifest path rows."""
     records: list[tuple[str, str | None, str, str]] = []
-    for path in sorted(project_root.rglob("*")):
-        if not path.is_file():
-            continue
+    for path in iter_project_files(project_root):
         relative = path.relative_to(project_root).as_posix()
         if set(Path(relative).parts) & _CONFIG_DIRS:
             continue
@@ -283,9 +282,7 @@ def _manifest_dependencies(project_root: Path) -> tuple[dict[str, list[str]], li
     manifest_map: dict[str, list[str]] = {}
     nodes: list[DependencyRiskNode] = []
     edges: list[DependencyRiskEdge] = []
-    for path in sorted(project_root.rglob("*")):
-        if not path.is_file():
-            continue
+    for path in iter_project_files(project_root):
         relative = path.relative_to(project_root).as_posix()
         if set(Path(relative).parts) & _CONFIG_DIRS:
             continue

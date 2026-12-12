@@ -10,6 +10,7 @@ from skilgen.core.corpus_index import load_corpus_index
 from skilgen.core.deep_sampler import select_deep_read_targets
 from skilgen.core.document_ingestion import extract_document_text
 from skilgen.core.models import CodebaseSignals
+from skilgen.core.traversal import DEFAULT_IGNORED_DIRS, DEFAULT_IGNORED_FILES, iter_project_files
 
 
 CODE_EXTENSIONS = {
@@ -45,24 +46,8 @@ LANGUAGE_BY_EXTENSION = {
     ".go": "go",
     ".rs": "rust",
 }
-IGNORED_PARTS = {
-    ".git",
-    ".skilgen",
-    ".vercel",
-    "external-skills",
-    ".venv",
-    ".venv-api",
-    "venv",
-    "env",
-    "node_modules",
-    "__pycache__",
-    "dist",
-    "build",
-    ".next",
-    ".idea",
-    ".pytest_cache",
-}
-IGNORED_FILE_NAMES = {".ds_store", "thumbs.db"}
+IGNORED_PARTS = set(DEFAULT_IGNORED_DIRS)
+IGNORED_FILE_NAMES = set(DEFAULT_IGNORED_FILES)
 INTERNAL_MONOREPO_PARTS = {"apps", "packages", "infra"}
 
 
@@ -101,13 +86,10 @@ def _relative_parts(path: Path, project_root: Path) -> set[str]:
 def _iter_code_file_strings(project_root_value: str) -> tuple[str, ...]:
     project_root = Path(project_root_value)
     internal_monorepo = is_internal_skillayer_monorepo(project_root)
+    extra_ignored = INTERNAL_MONOREPO_PARTS if internal_monorepo else None
     files: list[str] = []
-    for path in project_root.rglob("*"):
-        if not path.is_file():
-            continue
+    for path in iter_project_files(project_root, extra_ignored_dirs=extra_ignored):
         if path.suffix.lower() not in CODE_EXTENSIONS:
-            continue
-        if is_ignored_path_parts(path.relative_to(project_root).parts, internal_monorepo=internal_monorepo):
             continue
         files.append(str(path))
     return tuple(sorted(files))

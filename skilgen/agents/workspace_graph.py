@@ -10,19 +10,10 @@ except ImportError:  # pragma: no cover - dependency is declared in pyproject
     yaml = None
 
 from skilgen.core.models import WorkspaceDependency, WorkspaceGraph, WorkspacePackage
+from skilgen.core.traversal import DEFAULT_IGNORED_DIRS, is_ignored_dir_name, iter_project_files
 
 
-_IGNORED_DIRS = {
-    ".git",
-    ".skilgen",
-    ".venv",
-    "build",
-    "coverage",
-    "dist",
-    "node_modules",
-    "__pycache__",
-    "vendor",
-}
+_IGNORED_DIRS = set(DEFAULT_IGNORED_DIRS)
 _WORKSPACE_PRIORITY = ("nx", "turbo", "pnpm", "bazel")
 
 
@@ -80,8 +71,11 @@ def _safe_text(path: Path) -> str:
         return ""
 
 
-def _visible_directory(path: Path) -> bool:
-    return path.is_dir() and not any(part in _IGNORED_DIRS or part.startswith(".") for part in path.parts)
+def _visible_directory(path: Path, project_root: Path | None = None) -> bool:
+    if not path.is_dir():
+        return False
+    parts = path.relative_to(project_root).parts if project_root is not None else path.parts
+    return not any(is_ignored_dir_name(part) or part.startswith(".") for part in parts)
 
 
 def _package_roots_from_patterns(project_root: Path, patterns: list[str]) -> list[Path]:
@@ -95,7 +89,7 @@ def _package_roots_from_patterns(project_root: Path, patterns: list[str]) -> lis
         if not candidates and not normalized.endswith("/**"):
             candidates = list(project_root.glob(f"{normalized}/**"))
         for candidate in sorted(candidates):
-            if not _visible_directory(candidate):
+            if not _visible_directory(candidate, project_root):
                 continue
             if not (candidate / "package.json").exists() and not (candidate / "project.json").exists():
                 continue
@@ -250,11 +244,15 @@ def _root_workspace_patterns(project_root: Path) -> list[str]:
     package_json = _safe_json(project_root / "package.json")
     workspaces = package_json.get("workspaces", [])
     if isinstance(workspaces, list):
-        return [str(item) for item in workspaces if str(item).strip()]
+        items = [str(item) for item in workspaces if str(item).strip()]
+        if items:
+            return items
     if isinstance(workspaces, dict):
         packages = workspaces.get("packages", [])
         if isinstance(packages, list):
-            return [str(item) for item in packages if str(item).strip()]
+            items = [str(item) for item in packages if str(item).strip()]
+            if items:
+                return items
     pnpm_graph = _pnpm_workspace_graph(project_root)
     if pnpm_graph is not None and pnpm_graph.packages:
         return [package.root_path for package in pnpm_graph.packages]
@@ -273,8 +271,8 @@ def _nx_workspace_graph(project_root: Path) -> WorkspaceGraph | None:
         apps_dir = str(layout.get("appsDir", apps_dir)).strip() or apps_dir
         libs_dir = str(layout.get("libsDir", libs_dir)).strip() or libs_dir
     package_dirs: dict[Path, list[str]] = {}
-    for config in sorted(project_root.rglob("project.json")):
-        if any(part in _IGNORED_DIRS for part in config.parts):
+    for config in iter_project_files(project_root):
+        if config.name != "project.json":
             continue
         package_dirs[config.parent] = [_relative(project_root, config), _relative(project_root, config_path)]
     if not package_dirs:
@@ -312,15 +310,14 @@ def _turbo_workspace_graph(project_root: Path) -> WorkspaceGraph | None:
 def _bazel_package_dirs(project_root: Path) -> list[Path]:
     directories: list[Path] = []
     seen: set[Path] = set()
-    for name in ("BUILD", "BUILD.bazel"):
-        for build_file in sorted(project_root.rglob(name)):
-            if any(part in _IGNORED_DIRS for part in build_file.parts):
-                continue
-            directory = build_file.parent
-            if directory in seen:
-                continue
-            seen.add(directory)
-            directories.append(directory)
+    for build_file in iter_project_files(project_root):
+        if build_file.name not in ("BUILD", "BUILD.bazel"):
+            continue
+        directory = build_file.parent
+        if directory in seen:
+            continue
+        seen.add(directory)
+        directories.append(directory)
     return directories
 
 
@@ -399,8 +396,7 @@ def _python_libs_fallback(project_root: Path) -> WorkspaceGraph:
     )
 
 
-def build_workspace_graph(project_root: Path) -> WorkspaceGraph:
-    root = project_root.resolve()
+def _single_workspace_graph(root: Path) -> WorkspaceGraph | None:
     graphs = {
         "nx": _nx_workspace_graph(root),
         "turbo": _turbo_workspace_graph(root),
@@ -411,8 +407,80 @@ def build_workspace_graph(project_root: Path) -> WorkspaceGraph:
         graph = graphs.get(tool)
         if graph is None:
             continue
-        if graph.packages:
+        if graph.packages or graph.detection_evidence:
             return graph
-        if graph.detection_evidence:
-            return graph
+    return None
+
+
+def _nested_workspaces_graph(root: Path) -> WorkspaceGraph | None:
+    """Discover independent workspace roots in immediate child directories (multi-repo roots)."""
+    packages: list[WorkspacePackage] = []
+    dependencies: list[WorkspaceDependency] = []
+    entrypoints: list[str] = []
+    evidence: list[str] = []
+    tools: list[str] = []
+    confidences: list[float] = []
+
+    for child in sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith(".") and not is_ignored_dir_name(p.name)):
+        sub_graph = _single_workspace_graph(child)
+        if sub_graph is None or not sub_graph.packages:
+            continue
+        prefix = child.name
+        if sub_graph.tool:
+            tools.append(sub_graph.tool)
+        confidences.append(sub_graph.confidence)
+        evidence.extend(f"{prefix}/{item}" for item in sub_graph.detection_evidence)
+
+        id_map: dict[str, str] = {}
+        for pkg in sub_graph.packages:
+            rel_root = f"{prefix}/{pkg.root_path}" if pkg.root_path else prefix
+            new_id = _package_id(rel_root)
+            id_map[pkg.id] = new_id
+            packages.append(
+                WorkspacePackage(
+                    id=new_id,
+                    name=pkg.name,
+                    root_path=rel_root,
+                    package_type=pkg.package_type,
+                    manifest_paths=[f"{prefix}/{p}" for p in pkg.manifest_paths],
+                    config_evidence=[f"{prefix}/{p}" for p in pkg.config_evidence],
+                )
+            )
+        for edge in sub_graph.dependencies:
+            src = id_map.get(edge.source)
+            tgt = id_map.get(edge.target)
+            if src and tgt:
+                dependencies.append(
+                    WorkspaceDependency(
+                        source=src,
+                        target=tgt,
+                        evidence=[f"{prefix}/{ev}" for ev in edge.evidence],
+                    )
+                )
+        for ep in sub_graph.entrypoints:
+            if ep in id_map:
+                entrypoints.append(id_map[ep])
+
+    if not packages:
+        return None
+    tool_name = tools[0] if len(set(tools)) == 1 and tools else (",".join(sorted(set(tools))) if tools else None)
+    avg_conf = round(sum(confidences) / len(confidences), 2) if confidences else 0.85
+    return WorkspaceGraph(
+        tool=tool_name,
+        packages=packages,
+        dependencies=dependencies,
+        entrypoints=list(dict.fromkeys(entrypoints)),
+        confidence=avg_conf,
+        detection_evidence=list(dict.fromkeys(evidence)),
+    )
+
+
+def build_workspace_graph(project_root: Path) -> WorkspaceGraph:
+    root = project_root.resolve()
+    single = _single_workspace_graph(root)
+    if single is not None:
+        return single
+    nested = _nested_workspaces_graph(root)
+    if nested is not None:
+        return nested
     return _python_libs_fallback(root)

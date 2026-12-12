@@ -12,6 +12,7 @@ from skilgen.agents.requirements_parser import parse_project_intent_native
 from skilgen.agents.workspace_graph import build_workspace_graph
 from skilgen.deep_agents_core import run_deep_json
 from skilgen.core.models import CodebaseSignals, DomainGraph, DomainGraphNode, RequirementsContext, WorkspaceGraph, WorkspacePackage
+from skilgen.core.traversal import iter_project_files
 
 
 def _node(
@@ -87,8 +88,8 @@ def _relative_code_files(project_root: Path, directory: Path, *, limit: int = 24
         return []
     files = [
         path.relative_to(project_root).as_posix()
-        for path in sorted(directory.rglob("*"))
-        if path.is_file() and path.suffix.lower() in {".py", ".js", ".ts", ".tsx", ".jsx", ".go", ".java", ".rs"}
+        for path in iter_project_files(directory, extra_ignored_dirs={"skills"})
+        if path.suffix.lower() in {".py", ".js", ".ts", ".tsx", ".jsx", ".go", ".java", ".rs"}
     ]
     return files[:limit]
 

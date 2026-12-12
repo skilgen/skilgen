@@ -6,6 +6,7 @@ from skilgen.agents.domain_graph_planner import _top_level_app_surfaces, build_d
 from skilgen.agents.framework_fingerprint import fingerprint_project
 from skilgen.agents.codebase_signals import analyze_codebase, is_ignored_path_parts, is_internal_skillayer_monorepo
 from skilgen.agents.workspace_graph import build_workspace_graph
+from skilgen.core.traversal import iter_project_files
 from skilgen.core.models import (
     CodebaseContext,
     DomainGraph,
@@ -18,13 +19,10 @@ from skilgen.core.models import (
 
 def _build_file_tree(project_root: Path) -> list[str]:
     internal_monorepo = is_internal_skillayer_monorepo(project_root)
+    extra_ignored = {"apps", "packages", "infra"} if internal_monorepo else None
     return sorted(
         path.relative_to(project_root).as_posix()
-        for path in project_root.rglob("*")
-        if path.is_file()
-        and ".git/" not in path.as_posix()
-        and not path.relative_to(project_root).as_posix().startswith(".skilgen/")
-        and not is_ignored_path_parts(path.relative_to(project_root).parts, internal_monorepo=internal_monorepo)
+        for path in iter_project_files(project_root, extra_ignored_dirs=extra_ignored)
     )
 
 

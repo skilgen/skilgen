@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from skilgen.agents.codebase_signals import is_ignored_path_parts, is_internal_skillayer_monorepo
+from skilgen.core.traversal import iter_project_files
 from skilgen.core.config import load_config
 from skilgen.core.generated_outputs import is_generated_output_path
 from skilgen.core.repo_state import classify_repo_change, git_repo_state
@@ -88,16 +89,15 @@ def _record_requirements_path(project_root: Path, requirements_path: str | Path 
 def _file_snapshot(project_root: Path) -> dict[str, int]:
     tracked: dict[str, int] = {}
     internal_monorepo = is_internal_skillayer_monorepo(project_root)
-    for path in project_root.rglob("*"):
-        if not path.is_file():
-            continue
+    extra_ignored = {"apps", "packages", "infra"} if internal_monorepo else None
+    for path in iter_project_files(project_root, extra_ignored_dirs=extra_ignored):
         relative = path.relative_to(project_root).as_posix()
-        relative_parts = Path(relative).parts
-        if is_ignored_path_parts(relative_parts, internal_monorepo=internal_monorepo):
-            continue
         if is_generated_output_path(relative):
             continue
-        tracked[relative] = path.stat().st_mtime_ns
+        try:
+            tracked[relative] = path.stat().st_mtime_ns
+        except OSError:
+            continue
     return tracked
 
 
